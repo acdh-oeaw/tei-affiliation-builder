@@ -27,7 +27,14 @@ event_dict = {}
 # loop through XML files
 for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.html#pathlib.Path.iterdir
 
-    if file.is_file() and file.suffix == ".xml":
+    if not file.is_file:
+        raise FileNotFoundError(f"File {file}")
+
+    elif file.suffix != ".xml":
+        print("not an XML")
+        continue
+
+    elif file.is_file() and file.suffix == ".xml":
 
         # XML full tree level
 
@@ -35,10 +42,6 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
 
             print(f"\nParsing {file}")  # printing will be replaced by logger
             root = etree.parse(xml_file)  # raises IOError if file nonexistent/unreadable; raise error.XMLSyntaxError if not well-formed
-    elif not file.is_file:
-        raise FileNotFoundError(f"File {file}")
-    elif file.suffix != ".xml":
-        print("not an XML")
 
     # find events within listEvents
 
@@ -53,14 +56,11 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
 
     def build_dict(target_dict, elements):  # pass currently to be filled (child-)dictionary; pass list of sibling LXML element objects to be processed
 
+        print(f"DEBUG::::{[element.tag for element in elements]}")
+
         # list and iterator for handling multiple elements with same tags
-        tags_list = []
+        tags_list = [element.tag for element in elements]
         i = 0
-
-        # pre-loop: create list of element tags for handling multiple identical tag names in main loop
-        for element in elements:
-
-            tags_list.append(element.tag)
         
         for element in elements:
 
@@ -70,12 +70,12 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
 # | XML-dict difference, namely allowing/disallowing multiple identical strings at same hierarchical level!
 # | still unclear where and when to test whether required attributes (xml:id, sameAs) are present ...
 
-            # if element.tag == "{http://www.tei-c.org/ns/1.0}event":
-            #     try:
-            #         element_name = element.attrib["{http://www.w3.org/XML/1998/namespace}id"]  # replace non-unique element name with xml:id; i.e. require xml:id on event
-            #     except:  # catch KeyError
-            #         print(f"no xml:id on event element {element} found")
-            #         continue
+            if element.tag == "{http://www.tei-c.org/ns/1.0}event":
+                try:
+                    element_name = element.attrib["{http://www.w3.org/XML/1998/namespace}id"]  # replace non-unique element name with xml:id; i.e. require xml:id on event
+                except:  # catch KeyError
+                    print(f"no xml:id on event element {element} found")
+                    continue
             
             # elif element.tag == "{http://www.tei-c.org/ns/1.0}person" or element.tag == "{http://www.tei-c.org/ns/1.0}org" or element.tag == "{http://www.tei-c.org/ns/1.0}object":
             #     try:
@@ -84,9 +84,11 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
             #         print(f"no sameAs on event element {element} found")
             #         continue
                 
-            if tags_list.count(element.tag) > 1:
+            elif tags_list.count(element.tag) > 1:
                 i += 1
                 element_name = f"{element.tag}-{i}"  # this addresses a mojor difference between XML and dict
+
+                print(f"DEBUG:::::::{element_name}")
 
             else:
                 element_name = element.tag
@@ -138,7 +140,7 @@ for event_key, event_value in event_dict.items():
 
         for key, value in source_dict.items():
 
-            # person/org/object tags are necessarily always keys to sub-dictionaries
+            # person/org/object tags are necessarily always keys to sub-dictionaries, because at the very least a sameAs attrib is expected
 
             if key.startswith("{http://www.tei-c.org/ns/1.0}person") or key.startswith("{http://www.tei-c.org/ns/1.0}org") or key.startswith("{http://www.tei-c.org/ns/1.0}object"):
 
