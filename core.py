@@ -194,3 +194,14 @@ for node, d in G.nodes(data=True):
 
         print(f"{node} is in node set 1")
         entities.append(node)
+
+
+if nx.is_bipartite(G):
+    print("valid")
+
+
+
+pos = nx.bipartite_layout(G, entities)
+plt.figure()
+nx.draw(G, pos, node_size=40, node_color=["C0" if n in entities else "C1" for n in G.nodes()], edge_color="gray", alpha=0.4, with_labels=False)
+plt.show()
