@@ -6,6 +6,10 @@ import matplotlib.pyplot as plt
 import networkx as nx  # for network creation
 from lxml import etree  # for XML parsing
 
+# TODO: logger
+# set default vs config file -> can be overwritten (main funktion liest config file) - xdg-standard wo config dateien liegen
+# verbose parameter in main function
+
 # create constants
 XML_DIR = "../../../Sandbox/some-xml-folder"  # DEV: will be build() param; REQUIREMENT: one flat folder (non-exclusively) containing XMLs
 NS = {"tei": "http://www.tei-c.org/ns/1.0"}
