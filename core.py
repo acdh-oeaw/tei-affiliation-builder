@@ -60,7 +60,21 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
 
     def build_dict(target_dict, elements):  # pass currently to be filled (child-)dictionary; pass list of sibling LXML element objects to be processed
 
-        print(f"DEBUG::::{[element.tag for element in elements]}")
+        # remove bracketed namespace URI of type "{http://www.tei-c.org/ns/1.0}persName"
+        for element in elements:
+            element.tag = etree.QName(element).localname  # lxml method for doing so
+
+            # get rid of XML attribute namespace, adapting solution from this source:
+            # Source - https://stackoverflow.com/a/51972010
+            # Posted by SergiyKolesnikov, modified by community. See post 'Timeline' for change history
+            # Retrieved 2026-12-16, License - CC BY-SA 4.0
+            for attr_name in element.attrib:
+                local_attr_name = etree.QName(attr_name).localname
+                if attr_name != local_attr_name:
+                    attr_value = element.attrib[attr_name]
+                    del element.attrib[attr_name]
+                    element.attrib[local_attr_name] = attr_value
+
 
         # list and iterator for handling multiple elements with same tags
         tags_list = [element.tag for element in elements]
@@ -74,9 +88,9 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
 # | XML-dict difference, namely allowing/disallowing multiple identical strings at same hierarchical level!
 # | still unclear where and when to test whether required attributes (xml:id, sameAs) are present ...
 
-            if element.tag == "{http://www.tei-c.org/ns/1.0}event":
+            if element.tag == "event":
                 try:
-                    element_name = element.attrib["{http://www.w3.org/XML/1998/namespace}id"]  # replace non-unique element name with xml:id; i.e. require xml:id on event
+                    element_name = element.attrib["id"]  # replace non-unique element name with xml:id; i.e. require xml:id on event
                 except:  # catch KeyError
                     print(f"no xml:id on event element {element} found")
                     continue
@@ -90,6 +104,9 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
                 
             elif tags_list.count(element.tag) > 1:
                 i += 1
+
+                
+
                 element_name = f"{element.tag}-{i}"  # this addresses a mojor difference between XML and dict
 
                 print(f"DEBUG:::::::{element_name}")
@@ -108,7 +125,7 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
                         nested_dict[attribute] = element.attrib[attribute]  # populate nested dictionary with attributes; leave recursion if there are no child elements
 
                     if (not child_elements) and element.text:
-                        nested_dict["element-content"] = element.text
+                        nested_dict["content"] = element.text
 
                 if child_elements:
 
@@ -125,37 +142,58 @@ for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.
 
 pprint.pp(event_dict, width=150, expand=True, sort_dicts=True)  # expand param requires Python 3.15
 
-
-
-
 # adding events as bipartite-0 nodes
 
 for event_key, event_value in event_dict.items():
     event_attrib_dict = {}
     try:
-        G.add_node(event_value["{http://www.w3.org/XML/1998/namespace}id"], bipartite=0)
+        G.add_node(event_value["id"], bipartite=0)
     except:
         print("no xml:id on event found")  # this should be caught earlier; at this point there must be an xml:id
         continue
 
     # adding persons/organizations/objects as bipartite-1 nodes
     
-    def build_from_dict(source_dict):
+    def build_from_dict(higher_key, source_dict):
 
         for key, value in source_dict.items():
 
             # person/org/object tags are necessarily always keys to sub-dictionaries, because at the very least a sameAs attrib is expected
 
-            if key.startswith("{http://www.tei-c.org/ns/1.0}person") or key.startswith("{http://www.tei-c.org/ns/1.0}org") or key.startswith("{http://www.tei-c.org/ns/1.0}object"):
+            if key.startswith("person") or key.startswith("org") or key.startswith("object"):
 
                 entity_attrib_dict = {}
 
                 try:
                     G.add_node(value["sameAs"], bipartite=1)
-                    G.add_edge(event_value["{http://www.w3.org/XML/1998/namespace}id"], value["sameAs"])
+                    G.add_edge(event_value["id"], value["sameAs"])
 
                     for pers_key, pers_value in value.items():
-                        entity_attrib_dict[pers_key] = pers_value
+
+                        if not isinstance(pers_value, dict):
+                            entity_attrib_dict[pers_key] = pers_value
+
+                        elif isinstance(pers_value, dict):
+
+
+                            def recurs_down_entity(lower_entity_dict):
+
+                                for lower_entity_key, lower_entity_value in lower_entity_dict.items():
+
+                                    if not isinstance(lower_entity_value, dict):
+
+                                        entity_attrib_dict[lower_entity_key] = lower_entity_value
+
+                                    if isinstance(lower_entity_value, dict):
+
+                                        recurs_down_entity(lower_entity_value)
+
+
+                            recurs_down_entity(pers_value)
+
+
+
+
 
                     print(f"ENTITY ATTRIBUTE DICTIONARY FOR ENTITY {value["sameAs"]}: {entity_attrib_dict}")
                 
@@ -164,23 +202,25 @@ for event_key, event_value in event_dict.items():
 
             else:
 
-                # this already gets rid of keys of dictionaries - in order to flatten into one-layer dictionary of attributes,
-                # solutions needed for two related things:
-                # TODO keys of identical name overwrite each other, but all key-value pairs must be preserved
-                # TODO new key names should preserve their immediate context (parent) in the XML structure
-                # like so: "place-sameAs-1", "note-target-3", "location-type", "event-type", "note-element-content-2" etc.
+                # this branch already gets rid of keys of dictionaries - in order to flatten into one-layer dictionary of attributes,
+
+                if source_dict != event_value:
+                    lower_key_name = f"{higher_key}-{key}"  # this attaches the name of the parent element to the name of the child element, so that the original hierarchy is mapped to the flat attrib dict via naming
+                else:
+                    lower_key_name = key # remove event name from hierarchy-to-name mapping to avoid redundancy
 
                 if not isinstance(value, dict):
-                    event_attrib_dict[key] = value
+
+                    event_attrib_dict[lower_key_name] = value
 
                 elif isinstance(value, dict):
-                    build_from_dict(value)
+
+                    build_from_dict(lower_key_name, value)
 
 
-
-    build_from_dict(event_value)
+    build_from_dict(event_key, event_value)
                         
-    print(f"EVENT ATTRIBUTE DICTIONARY FOR EVENT {event_value["{http://www.w3.org/XML/1998/namespace}id"]}: {event_attrib_dict}")
+    print(f"EVENT ATTRIBUTE DICTIONARY FOR EVENT {event_value["id"]}: {event_attrib_dict}")
 
 print(G)
 
