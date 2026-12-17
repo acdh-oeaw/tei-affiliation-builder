@@ -1,25 +1,31 @@
 # import packages
-import pprint  # for data pretty printing
+import logging  # for logging
+import pprint  # TODO: for data pretty printing (DEBUG)
 from pathlib import Path  # for filepath operations
 
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # TODO: for tentative visualization (DEBUG)
 import networkx as nx  # for network creation
 from lxml import etree  # for XML parsing
 
-# TODO: logger
-# set default vs config file -> can be overwritten (main funktion liest config file) - xdg-standard wo config dateien liegen
-# verbose parameter in main function
+# TODO: rework logger
+# set default through config file (read by main function) -> can be overwritten,
+# see xdg standard for where config files are located;
+# perhaps add verbose parameter in main function
+# logger
+logging.basicConfig(level=logging.DEBUG, format='%(levelname)s: %(message)s\n')  # TODO
+logger = logging.getLogger(__name__)  # initiate logger instance
 
-# create constants
-XML_DIR = "../../../Sandbox/some-xml-folder"  # DEV: will be build() param; REQUIREMENT: one flat folder (non-exclusively) containing XMLs
+# constants
+XML_DIR = "../../../Sandbox/some-xml-folder"  # DEV: will be build() param; REQUIRE: one flat folder containing (also) XMLs
 NS = {"tei": "http://www.tei-c.org/ns/1.0"}
 
-# create empty graph-like object 
+# create empty graph
 G = nx.Graph()
 
-# check XML directory path
+# get Path object from filepath
 xml_dir_path = Path(XML_DIR)
 
+# check XML directory path
 if xml_dir_path.is_dir():
     print(f"{xml_dir_path.resolve()} found")  # DEV: log
 else:
@@ -173,29 +179,31 @@ for event_key, event_value in event_dict.items():
                         if not isinstance(pers_value, dict):
                             entity_attrib_dict[pers_key] = pers_value
 
-                        elif isinstance(pers_value, dict):
+                        elif isinstance(pers_value, dict):  # eg persName (with forename and surname children)
 
 
-                            def recurs_down_entity(lower_entity_dict):
+                            def recurs_down_entity(key_above, lower_entity_dict):
 
                                 for lower_entity_key, lower_entity_value in lower_entity_dict.items():
 
                                     if not isinstance(lower_entity_value, dict):
 
-                                        entity_attrib_dict[lower_entity_key] = lower_entity_value
+                                        lower_entity_key_full_name = f"{key_above}-{lower_entity_key}"
+
+                                        entity_attrib_dict[lower_entity_key_full_name] = lower_entity_value
 
                                     if isinstance(lower_entity_value, dict):
 
-                                        recurs_down_entity(lower_entity_value)
+                                        recurs_down_entity(lower_entity_key, lower_entity_value)
 
 
-                            recurs_down_entity(pers_value)
-
-
+                            recurs_down_entity(pers_key, pers_value)
 
 
 
-                    print(f"ENTITY ATTRIBUTE DICTIONARY FOR ENTITY {value["sameAs"]}: {entity_attrib_dict}")
+                    G.nodes[value["sameAs"]].update(entity_attrib_dict)  # add attributes from dict to entity node
+
+
                 
                 except:
                     print("no sameAs on person/org/object found")  # catch much earlier; at this point there must be sameAs
@@ -213,16 +221,18 @@ for event_key, event_value in event_dict.items():
 
                     event_attrib_dict[lower_key_name] = value
 
-                elif isinstance(value, dict):
+                    G.nodes[event_value["id"]].update(event_attrib_dict)  # add attributes from dict to event node
+
+                elif isinstance(value, dict):  # this skips the listPerson level
 
                     build_from_dict(lower_key_name, value)
 
 
     build_from_dict(event_key, event_value)
                         
-    print(f"EVENT ATTRIBUTE DICTIONARY FOR EVENT {event_value["id"]}: {event_attrib_dict}")
 
-print(G)
+
+print(f"\n\n>>>> {G}")
 
 events = []
 entities = []
@@ -230,14 +240,19 @@ entities = []
 for node, d in G.nodes(data=True):
     if d["bipartite"] == 0:
 
-        print(f"{node} is in node set 0")
+        print(f"\n{node} is in node set 0")
+        pprint.pp(d, width=150, expand=True, sort_dicts=True)
         events.append(node)
 
 
     elif d["bipartite"] == 1:
 
-        print(f"{node} is in node set 1")
+        print(f"\n{node} is in node set 1")
+        pprint.pp(d, width=150, expand=True, sort_dicts=True)
         entities.append(node)
+
+for n, m in G.edges():
+    print(f"edge {n}-{m}")
 
 
 if nx.is_bipartite(G):
