@@ -11,12 +11,11 @@ from lxml import etree  # for XML parsing
 # set default through config file (read by main function) -> can be overwritten,
 # see xdg standard for where config files are located;
 # perhaps add verbose parameter in main function
-# logger
-logging.basicConfig(level=logging.DEBUG, format='%(levelname)s: %(message)s\n')  # TODO
+logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s\n')  # TODO
 logger = logging.getLogger(__name__)  # initiate logger instance
 
 # constants
-XML_DIR = "../../../Sandbox/some-xml-folder"  # DEV: will be build() param; REQUIRE: one flat folder containing (also) XMLs
+XML_DIR = "../../../Sandbox/some-xml-folder"  # TODO: will be build() param
 NS = {"tei": "http://www.tei-c.org/ns/1.0"}
 
 # create empty graph
@@ -25,125 +24,123 @@ G = nx.Graph()
 # get Path object from filepath
 xml_dir_path = Path(XML_DIR)
 
-# check XML directory path
+# check XML directory path; see https://docs.python.org/3/library/pathlib.html#pathlib.Path.is_dir
 if xml_dir_path.is_dir():
-    print(f"{xml_dir_path.resolve()} found")  # DEV: log
+    logger.info(f"Directory {xml_dir_path.resolve()} found") 
 else:
-    raise FileNotFoundError(f"Filepath {xml_dir_path} is invalid, inaccessible, missing, or points to something other than a directory") # https://docs.python.org/3/library/pathlib.html#pathlib.Path.is_dir
+    raise FileNotFoundError(f"Filepath {xml_dir_path} is invalid, inaccessible, missing, or points to something other than a directory")  # TODO: rework exception raising
 
 # create empty dictionary as temporary storage for event data
 event_dict = {}
 
-# loop through XML files
-for file in xml_dir_path.iterdir(): # https://docs.python.org/3/library/pathlib.html#pathlib.Path.iterdir
+# loop through files
+for file in xml_dir_path.iterdir(): # REQUIRE: one flat folder containing XMLs (among other regular files); see https://docs.python.org/3/library/pathlib.html#pathlib.Path.iterdir
 
-    if not file.is_file:
-        raise FileNotFoundError(f"File {file}")
+    if not file.is_file:  # check if path leads to regular file; see https://docs.python.org/3/library/pathlib.html#pathlib.Path.is_file
+        raise FileNotFoundError(f"Filepath {xml_dir_path/file} is invalid, inaccessible or missing, or if it points to something other than a regular file")  # TODO: rework exception raising
 
-    elif file.suffix != ".xml":
-        print("not an XML")
-        continue
+    elif file.suffix != ".xml":  # check if path leads to XML file
+        logger.info(f"{file} does not point to an XML file, skipping ...")  # TODO
+        continue  # skip
 
     elif file.is_file() and file.suffix == ".xml":
 
-        # XML full tree level
-
         with open(file, "r") as xml_file:  # open(file, mode='r', buffering=-1, encoding=None, errors=None, newline=None, closefd=True, opener=None)
 
-            print(f"\nParsing {file}")  # printing will be replaced by logger
-            root = etree.parse(xml_file)  # raises IOError if file nonexistent/unreadable; raise error.XMLSyntaxError if not well-formed
+            logger.info(f"Parsing XML file at {file}")  # TODO
+            root = etree.parse(xml_file)  # parse XML file; raises IOError if unreadable; raises error.XMLSyntaxError if not well-formed
 
-    # find events within listEvents
+        # find events within listEvents
 
-    event_list = root.xpath("//tei:listEvent/tei:event", namespaces=NS)  # target all events within all listEvents, all events are taken to be relevant
+        event_list = root.xpath("//tei:listEvent/tei:event", namespaces=NS)  # target all events within all listEvents, all events are taken to be relevant
 
-    if event_list:
-        print(f"TEI event elements within listEvent detected: {event_list}")
-    else:
-        print("No TEI event elements within listEvent detected")
+        if event_list:
+            print(f"TEI event elements within listEvent detected: {event_list}")
+        else:
+            print("No TEI event elements within listEvent detected")
 
-    # recursive function to traverse XML tree from listEvent downward
+        # recursive function to traverse XML tree from listEvent downward
 
-    def build_dict(target_dict, elements):  # pass currently to be filled (child-)dictionary; pass list of sibling LXML element objects to be processed
+        def build_dict(target_dict, elements):  # pass currently to be filled (child-)dictionary; pass list of sibling LXML element objects to be processed
 
-        # remove bracketed namespace URI of type "{http://www.tei-c.org/ns/1.0}persName"
-        for element in elements:
-            element.tag = etree.QName(element).localname  # lxml method for doing so
+            # remove bracketed namespace URI of type "{http://www.tei-c.org/ns/1.0}persName"
+            for element in elements:
+                element.tag = etree.QName(element).localname  # lxml method for doing so
 
-            # get rid of XML attribute namespace, adapting solution from this source:
-            # Source - https://stackoverflow.com/a/51972010
-            # Posted by SergiyKolesnikov, modified by community. See post 'Timeline' for change history
-            # Retrieved 2026-12-16, License - CC BY-SA 4.0
-            for attr_name in element.attrib:
-                local_attr_name = etree.QName(attr_name).localname
-                if attr_name != local_attr_name:
-                    attr_value = element.attrib[attr_name]
-                    del element.attrib[attr_name]
-                    element.attrib[local_attr_name] = attr_value
+                # get rid of XML attribute namespace, adapting solution from this source:
+                # Source - https://stackoverflow.com/a/51972010
+                # Posted by SergiyKolesnikov, modified by community. See post 'Timeline' for change history
+                # Retrieved 2026-12-16, License - CC BY-SA 4.0
+                for attr_name in element.attrib:
+                    local_attr_name = etree.QName(attr_name).localname
+                    if attr_name != local_attr_name:
+                        attr_value = element.attrib[attr_name]
+                        del element.attrib[attr_name]
+                        element.attrib[local_attr_name] = attr_value
 
 
-        # list and iterator for handling multiple elements with same tags
-        tags_list = [element.tag for element in elements]
-        i = 0
-        
-        for element in elements:
-
-            child_elements = list(element.iterchildren(tag=etree.Element))  # get list of direct child elements (only true elements); filter out comments
-
-# | the event_dict is intended to represent the XML tree as faithfully as possible, while handling the big
-# | XML-dict difference, namely allowing/disallowing multiple identical strings at same hierarchical level!
-# | still unclear where and when to test whether required attributes (xml:id, sameAs) are present ...
-
-            if element.tag == "event":
-                try:
-                    element_name = element.attrib["id"]  # replace non-unique element name with xml:id; i.e. require xml:id on event
-                except:  # catch KeyError
-                    print(f"no xml:id on event element {element} found")
-                    continue
+            # list and iterator for handling multiple elements with same tags
+            tags_list = [element.tag for element in elements]
+            i = 0
             
-            # elif element.tag == "{http://www.tei-c.org/ns/1.0}person" or element.tag == "{http://www.tei-c.org/ns/1.0}org" or element.tag == "{http://www.tei-c.org/ns/1.0}object":
-            #     try:
-            #         element_name = element.attrib["sameAs"]
-            #     except:  # catch KeyError
-            #         print(f"no sameAs on event element {element} found")
-            #         continue
+            for element in elements:
+
+                child_elements = list(element.iterchildren(tag=etree.Element))  # get list of direct child elements (only true elements); filter out comments
+
+    # | the event_dict is intended to represent the XML tree as faithfully as possible, while handling the big
+    # | XML-dict difference, namely allowing/disallowing multiple identical strings at same hierarchical level!
+    # | still unclear where and when to test whether required attributes (xml:id, sameAs) are present ...
+
+                if element.tag == "event":
+                    try:
+                        element_name = element.attrib["id"]  # replace non-unique element name with xml:id; i.e. require xml:id on event
+                    except:  # catch KeyError
+                        print(f"no xml:id on event element {element} found")
+                        continue
                 
-            elif tags_list.count(element.tag) > 1:
-                i += 1
+                # elif element.tag == "{http://www.tei-c.org/ns/1.0}person" or element.tag == "{http://www.tei-c.org/ns/1.0}org" or element.tag == "{http://www.tei-c.org/ns/1.0}object":
+                #     try:
+                #         element_name = element.attrib["sameAs"]
+                #     except:  # catch KeyError
+                #         print(f"no sameAs on event element {element} found")
+                #         continue
+                    
+                elif tags_list.count(element.tag) > 1:
+                    i += 1
 
-                
+                    
 
-                element_name = f"{element.tag}-{i}"  # this addresses a mojor difference between XML and dict
+                    element_name = f"{element.tag}-{i}"  # this addresses a mojor difference between XML and dict
 
-                print(f"DEBUG:::::::{element_name}")
+                    print(f"DEBUG:::::::{element_name}")
 
-            else:
-                element_name = element.tag
+                else:
+                    element_name = element.tag
 
-            if child_elements or element.attrib:
-        
-                nested_dict = {}
+                if child_elements or element.attrib:
+            
+                    nested_dict = {}
 
-                if element.attrib:
+                    if element.attrib:
 
-                    target_dict[element_name] = nested_dict
-                    for attribute in element.attrib:
-                        nested_dict[attribute] = element.attrib[attribute]  # populate nested dictionary with attributes; leave recursion if there are no child elements
+                        target_dict[element_name] = nested_dict
+                        for attribute in element.attrib:
+                            nested_dict[attribute] = element.attrib[attribute]  # populate nested dictionary with attributes; leave recursion if there are no child elements
 
-                    if (not child_elements) and element.text:
-                        nested_dict["content"] = element.text
+                        if (not child_elements) and element.text:
+                            nested_dict["content"] = element.text
 
-                if child_elements:
+                    if child_elements:
 
-                    # open nested dictionary and pass into recursion to be populated at deeper level
-                    target_dict[element_name] = nested_dict  # strictly speaking redundant; must remain in sync with same line further above
-                    build_dict(nested_dict, child_elements)
+                        # open nested dictionary and pass into recursion to be populated at deeper level
+                        target_dict[element_name] = nested_dict  # strictly speaking redundant; must remain in sync with same line further above
+                        build_dict(nested_dict, child_elements)
 
-            else:
-                target_dict[element_name] = element.text  # leave recursion for elements without attributes or child elements
+                else:
+                    target_dict[element_name] = element.text  # leave recursion for elements without attributes or child elements
 
 
-    build_dict(event_dict, event_list)  # first call: pass top-level dictionary and listEvent
+        build_dict(event_dict, event_list)  # first call: pass top-level dictionary and listEvent
             
 
 pprint.pp(event_dict, width=150, expand=True, sort_dicts=True)  # expand param requires Python 3.15
